@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>아이소메트릭 박스 타워 바운스 - 괴물 역공 & 중앙 판정</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #f6efe6;
+      font-family: 'Noto Sans KR', sans-serif;
+    }
+
+    .font-title {
+      font-family: 'Jua', sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full select-none">
+
+  <!-- 메인 게임 캔버스 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 상단 HUD 오버레이 -->
+  <div class="pointer-events-none absolute top-0 left-0 right-0 p-4 sm:p-6 flex justify-between items-start z-10 gap-2">
+    <div class="bg-white/85 backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-2xl shadow-sm border border-amber-900/10">
+      <div class="text-[11px] sm:text-xs font-bold text-amber-800/70">현재 점수</div>
+      <div class="flex items-baseline gap-1">
+        <span id="scoreDisplay" class="font-title text-2xl sm:text-3xl text-amber-950">0</span>
+        <span class="text-xs sm:text-sm font-bold text-amber-800">점</span>
+      </div>
+    </div>
+
+    <!-- 중앙 퍼펙트 게이지 & 콤보 배지 -->
+    <div class="flex flex-col items-center gap-1.5">
+      <div class="bg-white/90 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-sm border border-amber-900/10 flex flex-col items-center gap-1">
+        <div class="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-950">
+          <span>⚡ 슈퍼점프 게이지</span>
+          <span id="gaugeText" class="text-orange-600">0/10</span>
+        </div>
+        <div id="gaugePips" class="flex items-center gap-1">
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+          <span class="w-2.5 h-2 rounded-full bg-amber-200 transition-all"></span>
+        </div>
+      </div>
+
+      <div id="comboBadge" class="opacity-0 transition-all duration-200 transform scale-90 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-3.5 py-1 rounded-full shadow-md font-title text-sm sm:text-base whitespace-nowrap">
+        연속 퍼펙트!
+      </div>
+    </div>
+
+    <div class="bg-white/85 backdrop-blur-md px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-2xl shadow-sm border border-amber-900/10 text-right">
+      <div class="text-[11px] sm:text-xs font-bold text-amber-800/70">최고 기록</div>
+      <div class="flex items-baseline justify-end gap-1">
+        <span id="bestDisplay" class="font-title text-xl sm:text-2xl text-amber-900">0</span>
+        <span class="text-xs font-bold text-amber-800">점</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 하단 조작 가이드 -->
+  <div id="guideHint" class="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 z-10 transition-opacity duration-500">
+    <div class="bg-amber-950/75 text-amber-50 backdrop-blur-sm px-4 py-2 rounded-full text-xs sm:text-sm font-medium flex items-center gap-2 shadow-md whitespace-nowrap">
+      <span>💎 중앙 크리스탈로 부스터 충전(박스당 1회)</span>
+      <span class="text-amber-300">|</span>
+      <span>🪓 끝부분 EDGE로 박스 떨어뜨려 괴물 타격</span>
+      <span class="text-amber-300 hidden md:inline">|</span>
+      <span class="hidden md:inline">⚡ 슈퍼점프로 상층 괴물 격파</span>
+    </div>
+  </div>
+
+  <!-- 시작 / 게임오버 모달 -->
+  <div id="overlayModal" class="absolute inset-0 z-20 flex items-center justify-center bg-amber-950/35 backdrop-blur-sm p-4 transition-opacity duration-300">
+    <div class="bg-[#fffcf7] border-2 border-amber-900/15 rounded-3xl shadow-2xl max-w-sm w-full p-7 text-center transform transition-all">
+      <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg mb-4 text-3xl">
+        👹
+      </div>
+      <h1 id="modalTitle" class="font-title text-3xl text-amber-950 mb-2">타워 바운스: 심연의 입</h1>
+      <p id="modalDesc" class="text-sm text-amber-900/75 leading-relaxed mb-5">
+        중앙 <strong>에너지 크리스탈</strong>로 부스터를 모으고(박스당 1회),<br/>
+        괴물이 다가오면 가장자리 <strong>EDGE</strong>를 밟아 박스를 떨어뜨려 먹이세요!
+      </p>
+
+      <div id="resultBox" class="hidden bg-amber-100/70 rounded-2xl p-4 mb-5 border border-amber-900/10">
+        <div class="flex justify-around items-center">
+          <div>
+            <div class="text-xs font-bold text-amber-800/70">최종 점수</div>
+            <div id="finalScore" class="font-title text-3xl text-amber-950">0</div>
+          </div>
+          <div class="w-px h-10 bg-amber-900/15"></div>
+          <div>
+            <div class="text-xs font-bold text-amber-800/70">최고 기록</div>
+            <div id="finalBest" class="font-title text-3xl text-orange-600">0</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="startBtn" type="button" class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-title text-xl shadow-lg shadow-orange-500/30 transition-all cursor-pointer">
+        도전 시작하기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // DOM 참조 초기화
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const bestDisplay = document.getElementById('bestDisplay');
+    const gaugeText = document.getElementById('gaugeText');
+    const gaugePips = document.getElementById('gaugePips');
+    const comboBadge = document.getElementById('comboBadge');
+    const guideHint = document.getElementById('guideHint');
+    const overlayModal = document.getElementById('overlayModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalDesc = document.getElementById('modalDesc');
+    const resultBox = document.getElementById('resultBox');
+    const finalScore = document.getElementById('finalScore');
+    const finalBest = document.getElementById('finalBest');
+    const startBtn = document.getElementById('startBtn');
+
+    // 월드 및 물리 상수
+    const PILLAR_RADIUS = 44;
+    const TOWER_RADIUS_X = 126;
+    const FLOOR_GAP = 104;
+    const MAX_DURABILITY = 3;
+    const MAX_GAUGE = 7;
+    const GRAVITY = 2150;
+    const BASE_JUMP_VELOCITY = 920;
+    const SUPER_JUMP_VELOCITY = 1360;
+    const FALLING_BOX_GRAVITY = 1950;
+    const VIEW_ANCHOR_Y = 0.56;
+    const MONSTER_FOLLOW_GAP = 320;
+
+    // 단일 따뜻한 우드 테마
+    const UNIFIED_BOX_THEME = {
+      top: '#f4c782',
+      left: '#df9e4b',
+      right: '#c47e2c',
+      stroke: '#7c4714'
+    };
+
+    // 웹 오디오 효과음 합성기
+    const SoundFX = (() => {
+      let audioCtx = null;
+
+      function ensureCtx() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTone(freq, endFreq, duration, type = 'sine', volume = 0.14) {
+        try {
+          const ctxAudio = ensureCtx();
+          if (!ctxAudio) return;
+          const now = ctxAudio.currentTime;
+          const osc = ctxAudio.createOscillator();
+          const gain = ctxAudio.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+
+          gain.gain.setValueAtTime(volume, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+          osc.connect(gain);
+          gain.connect(ctxAudio.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.01);
+        } catch (_err) {
+          // 오디오 제한 환경 무시
+        }
+      }
+
+      return {
+        playCrystal(gauge) {
+          playTone(520 + gauge * 75, 880 + gauge * 90, 0.16, 'triangle', 0.16);
+        },
+        playBounce() {
+          playTone(390, 540, 0.11, 'sine', 0.12);
+        },
+        playSuperJump() {
+          playTone(460, 1180, 0.28, 'sawtooth', 0.14);
+        },
+        playDrop() {
+          playTone(280, 130, 0.15, 'square', 0.11);
+        },
+        playHitMonster() {
+          playTone(170, 680, 0.24, 'sawtooth', 0.18);
+        },
+        playSkyMonsterSpawn() {
+          playTone(320, 210, 0.22, 'triangle', 0.13);
+        },
+        playSkyMonsterDefeat() {
+          playTone(440, 1240, 0.28, 'sawtooth', 0.19);
+        },
+        playKnockback() {
+          playTone(260, 140, 0.18, 'square', 0.12);
+        },
+        playGameOver() {
+          playTone(240, 75, 0.35, 'sawtooth', 0.16);
+        }
+      };
+    })();
+
+    // 뷰포트 및 시뮬레이션 상태
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let gameState = 'START'; // 'START' | 'PLAYING' | 'GAMEOVER'
+
+    let score = 0;
+    let bestScore = Number(localStorage.getItem('tower_bounce_best_v1') || 0);
+    bestDisplay.textContent = bestScore;
+
+    let towerAngle = 0;
+    let towerAngularVel = 0;
+    let isDragging = false;
+    let lastPointerX = 0;
+    const keys = { left: false, right: false };
+
+    let cameraY = 0;
+    let highestFloor = 0;
+    let crystalGauge = 0;
+    let crystalCombo = 0;
+    let shakeTime = 0;
+    let shakeIntensity = 0;
+
+    const player = {
+      y: 20,
+      vy: 0,
+      radius: 20,
+      scaleX: 1,
+      scaleY: 1,
+      isSuperJumping: false
+    };
+
+    const monster = {
+      y: -260,
+      baseSpeed: 54,
+      stunTimer: 0,
+      jawPhase: 0
+    };
+
+    // 가끔 상단에서 내려오는 상층 괴물 (타워 라인을 따라 내려오며 스와이프 회피 및 슈퍼차저 격파 가능)
+    const skyMonster = {
+      active: false,
+      y: 0,
+      laneAngle: 0,
+      descendSpeed: 54,
+      nextSpawnFloor: 14,
+      radius: 34
+    };
+
+    let boxes = [];
+    let fallingBoxes = [];
+    let particles = [];
+    let floatingTexts = [];
+
+    function handleResize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener('resize', handleResize);
+    handleResize();
+
+    /**
+     * 타워 각도와 높이를 화면 좌표로 투영
+     */
+    function projectTowerPoint(worldAngle, worldY) {
+      const centerX = width * 0.5;
+      const depth = Math.cos(worldAngle); // 양수면 앞쪽, 음수면 기둥 뒤쪽
+      const x = centerX + Math.sin(worldAngle) * TOWER_RADIUS_X;
+      const y = height * VIEW_ANCHOR_Y - (worldY - cameraY) - depth * 14;
+      return { x, y, depth };
+    }
+
+    function updateHud() {
+      scoreDisplay.textContent = score;
+      bestDisplay.textContent = bestScore;
+      gaugeText.textContent = `${crystalGauge}/${MAX_GAUGE}`;
+
+      const pips = gaugePips.children;
+      for (let i = 0; i < pips.length; i++) {
+        if (i < crystalGauge) {
+          pips[i].className = 'w-4 h-2 rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 shadow-xs transition-all';
+        } else {
+          pips[i].className = 'w-4 h-2 rounded-full bg-amber-200 transition-all';
+        }
+      }
+
+      if (crystalCombo >= 2) {
+        comboBadge.textContent = `💎 ${crystalCombo}연속 크리스탈!`;
+        comboBadge.classList.remove('opacity-0', 'scale-90');
+        comboBadge.classList.add('opacity-100', 'scale-100');
+      } else {
+        comboBadge.classList.add('opacity-0', 'scale-90');
+        comboBadge.classList.remove('opacity-100', 'scale-100');
+      }
+    }
+
+    function addFloatingText(text, x, y, color = '#9a3412', size = 18) {
+      floatingTexts.push({
+        text,
+        x,
+        y,
+        vy: -58,
+        life: 0.9,
+        maxLife: 0.9,
+        color,
+        size
+      });
+    }
+
+    function spawnParticles(x, y, color, count = 12, speed = 190) {
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const spd = speed * (0.45 + Math.random() * 0.75);
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 60,
+          size: 3.5 + Math.random() * 4,
+          color,
+          life: 0.55 + Math.random() * 0.25,
+          maxLife: 0.8
+        });
+      }
+    }
+
+    function createFloorBoxes(floorIndex) {
+      const y = floorIndex * FLOOR_GAP;
+      if (floorIndex === 0) {
+        // 시작 층은 정면 앞쪽에 안정적인 박스 배치
+        boxes.push({
+          id: `box-${floorIndex}-0`,
+          floor: floorIndex,
+          angle: 0,
+          y,
+          radius: 44,
+          durability: MAX_DURABILITY,
+          maxDurability: MAX_DURABILITY,
+          crystalCharged: false,
+          squash: 0,
+          theme: { ...UNIFIED_BOX_THEME }
+        });
+        return;
+      }
+
+      // 층별 스와이프 유도를 위한 다양한 각도 패턴 (나선형/지그재그/멀티 박스)
+      const count = floorIndex < 5 ? 2 : (Math.random() < 0.42 ? 3 : 2);
+      const patternMode = floorIndex % 4;
+      let anchorAngle = 0;
+
+      if (patternMode === 1) {
+        // 나선형 회전 유도
+        anchorAngle = floorIndex * 0.85;
+      } else if (patternMode === 2) {
+        // 좌우 지그재그 스와이프 유도
+        anchorAngle = (floorIndex % 2 === 0 ? 1 : -1) * (0.95 + Math.random() * 0.45);
+      } else if (patternMode === 3) {
+        // 반대편/넓은 각도 스와이프 유도
+        anchorAngle = Math.sin(floorIndex * 1.4) * 1.75;
+      } else {
+        anchorAngle = (Math.random() - 0.5) * 2.2;
+      }
+
+      const spread = count === 2 ? (1.15 + Math.random() * 0.55) : (Math.PI * 2) / count;
+      for (let i = 0; i < count; i++) {
+        const angle = count === 2
+          ? anchorAngle + (i === 0 ? -spread * 0.5 : spread * 0.5) + (Math.random() - 0.5) * 0.18
+          : anchorAngle + spread * i + (Math.random() - 0.5) * 0.22;
+        boxes.push({
+          id: `box-${floorIndex}-${i}`,
+          floor: floorIndex,
+          angle,
+          y,
+          radius: 42,
+          durability: MAX_DURABILITY,
+          maxDurability: MAX_DURABILITY,
+          crystalCharged: false,
+          squash: 0,
+          theme: { ...UNIFIED_BOX_THEME }
+        });
+      }
+    }
+
+    function setupInitialTower() {
+      boxes = [];
+      fallingBoxes = [];
+      particles = [];
+      floatingTexts = [];
+      score = 0;
+      towerAngle = 0;
+      towerAngularVel = 0;
+      cameraY = 0;
+      highestFloor = 0;
+      crystalGauge = 0;
+      crystalCombo = 0;
+      shakeTime = 0;
+      shakeIntensity = 0;
+
+      player.y = 32;
+      player.vy = BASE_JUMP_VELOCITY;
+      player.scaleX = 1;
+      player.scaleY = 1;
+      player.isSuperJumping = false;
+
+      monster.y = -195;
+      monster.stunTimer = 0;
+      monster.jawPhase = 0;
+
+      skyMonster.active = false;
+      skyMonster.y = 0;
+      skyMonster.laneAngle = 0;
+      skyMonster.descendSpeed = 54;
+      skyMonster.nextSpawnFloor = 14;
+
+      for (let f = 0; f <= 12; f++) {
+        createFloorBoxes(f);
+        highestFloor = f;
+      }
+      updateHud();
+    }
+
+    function startGame() {
+      setupInitialTower();
+      gameState = 'PLAYING';
+      overlayModal.classList.add('hidden');
+      guideHint.classList.remove('opacity-0');
+      SoundFX.playBounce();
+    }
+
+    function endGame(reasonText) {
+      if (gameState === 'GAMEOVER') return;
+      gameState = 'GAMEOVER';
+      isDragging = false;
+      SoundFX.playGameOver();
+
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('tower_bounce_best_v1', String(bestScore));
+      }
+
+      finalScore.textContent = score;
+      finalBest.textContent = bestScore;
+      resultBox.classList.remove('hidden');
+      modalTitle.textContent = reasonText || '심연에 삼켜졌어요!';
+      modalDesc.innerHTML = '중앙 <strong>에너지 크리스탈</strong>로 부스터를 채우고,<br/>괴물이 다가오면 가장자리 <strong>EDGE</strong>로 박스를 떨어뜨려 반격하세요!';
+      startBtn.textContent = '다시 도전하기';
+      overlayModal.classList.remove('hidden');
+      updateHud();
+    }
+
+    /**
+     * 박스를 아래 괴물 입 방향으로 투하
+     */
+    function dropBoxToMonster(box, screenX, screenY) {
+      const idx = boxes.indexOf(box);
+      if (idx !== -1) {
+        boxes.splice(idx, 1);
+      }
+      fallingBoxes.push({
+        x: screenX,
+        y: box.y,
+        vy: -140,
+        radius: box.radius,
+        rot: 0,
+        vRot: (Math.random() < 0.5 ? -1 : 1) * 5.2,
+        theme: { ...box.theme }
+      });
+      SoundFX.playDrop();
+      spawnParticles(screenX, screenY, '#fbbf24', 10, 150);
+      addFloatingText('EDGE 투하!', screenX, screenY - 22, '#ea580c', 18);
+    }
+
+    /**
+     * 게임 상태 업데이트
+     */
+    function update(dt) {
+      if (shakeTime > 0) {
+        shakeTime = Math.max(0, shakeTime - dt);
+      }
+
+      // 파티클 업데이트
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 460 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+
+      // 플로팅 텍스트 업데이트
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+
+      if (gameState !== 'PLAYING') {
+        monster.jawPhase += dt * 3;
+        return;
+      }
+
+      // 키보드 / 관성 타워 회전 처리
+      const keySpeed = 3.85;
+      if (keys.left && !keys.right) {
+        towerAngle -= keySpeed * dt;
+        towerAngularVel = -keySpeed;
+      } else if (keys.right && !keys.left) {
+        towerAngle += keySpeed * dt;
+        towerAngularVel = keySpeed;
+      } else if (!isDragging) {
+        towerAngle += towerAngularVel * dt;
+        towerAngularVel *= Math.pow(0.055, dt);
+      }
+
+      // 박스 스쿼시 복원 및 새 층 생성
+      for (const b of boxes) {
+        if (b.squash > 0) {
+          b.squash = Math.max(0, b.squash - dt * 5.5);
+        }
+      }
+      const targetMaxFloor = Math.floor((cameraY + 950) / FLOOR_GAP);
+      while (highestFloor < targetMaxFloor) {
+        highestFloor += 1;
+        createFloorBoxes(highestFloor);
+      }
+
+      // 캐릭터 수직 이동 및 판정
+      const prevY = player.y;
+      player.vy -= GRAVITY * dt;
+      player.y += player.vy * dt;
+
+      // 스쿼시/스트레치 복원
+      player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 12);
+      player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 12);
+      if (player.vy <= 0) {
+        player.isSuperJumping = false;
+      }
+
+      // 하강 중 정면 정렬 박스 착지 검사
+      if (player.vy <= 0) {
+        for (const box of boxes) {
+          if (Math.abs(box.y - player.y) > 26 && Math.abs(box.y - prevY) > 26) continue;
+          if (prevY >= box.y - 6 && player.y <= box.y + 8) {
+            const worldAng = box.angle + towerAngle;
+            const proj = projectTowerPoint(worldAng, box.y);
+            if (proj.depth > 0.15) {
+              const lateralOffset = Math.abs(Math.sin(worldAng) * TOWER_RADIUS_X);
+              if (lateralOffset <= box.radius * 0.95) {
+                player.y = box.y;
+                box.squash = 1;
+
+                // 점수 갱신
+                if (box.floor > score) {
+                  score = box.floor;
+                  if (score > bestScore) {
+                    bestScore = score;
+                    localStorage.setItem('tower_bounce_best_v1', String(bestScore));
+                  }
+                }
+
+                // 중앙 크리스탈 / STEADY / EDGE 판정
+                const ratio = lateralOffset / (box.radius * 0.95);
+                let dmg = 2;
+                if (ratio <= 0.36) {
+                  // 중앙 크리스탈 영역: 내구도 1 감소, 박스당 최초 1회 부스터 충전
+                  dmg = 1;
+                  if (!box.crystalCharged) {
+                    box.crystalCharged = true;
+                    crystalCombo += 1;
+                    crystalGauge = Math.min(MAX_GAUGE, crystalGauge + 1);
+                    SoundFX.playCrystal(crystalGauge);
+                    spawnParticles(proj.x, proj.y, '#10b981', 12, 180);
+                    addFloatingText('💎 크리스탈 충전!', proj.x, proj.y - 26, '#059669', 18);
+                  } else {
+                    crystalCombo = 0;
+                    SoundFX.playBounce();
+                    addFloatingText('소진된 크리스탈', proj.x, proj.y - 22, '#64748b', 15);
+                  }
+                } else if (ratio <= 0.72) {
+                  // STEADY 영역: 내구도 2 감소
+                  dmg = 2;
+                  crystalCombo = 0;
+                  SoundFX.playBounce();
+                  spawnParticles(proj.x, proj.y, '#f59e0b', 8, 140);
+                  addFloatingText('STEADY', proj.x, proj.y - 22, '#b45309', 16);
+                } else {
+                  // EDGE 영역: 내구도 3 감소로 즉시 투하 유발
+                  dmg = 3;
+                  crystalCombo = 0;
+                  spawnParticles(proj.x, proj.y, '#ef4444', 10, 160);
+                  addFloatingText('EDGE!', proj.x, proj.y - 22, '#dc2626', 17);
+                }
+
+                box.durability -= dmg;
+
+                // 슈퍼점프 발동 여부 결정
+                if (crystalGauge >= MAX_GAUGE) {
+                  crystalGauge = 0;
+                  player.vy = SUPER_JUMP_VELOCITY;
+                  player.isSuperJumping = true;
+                  player.scaleX = 0.76;
+                  player.scaleY = 1.32;
+                  shakeTime = 0.18;
+                  shakeIntensity = 6;
+                  SoundFX.playSuperJump();
+                  spawnParticles(proj.x, proj.y, '#f97316', 18, 250);
+                  addFloatingText('⚡ 슈퍼점프!', proj.x, proj.y - 42, '#ea580c', 22);
+                } else {
+                  player.vy = BASE_JUMP_VELOCITY;
+                  player.scaleX = 1.24;
+                  player.scaleY = 0.78;
+                }
+
+                // 내구도 소진 시 아래 괴물 입으로 박스 투하
+                if (box.durability <= 0) {
+                  dropBoxToMonster(box, proj.x, proj.y);
+                }
+
+                updateHud();
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      // 투하 중인 박스 업데이트 및 괴물 입 명중 판정
+      for (let i = fallingBoxes.length - 1; i >= 0; i--) {
+        const fb = fallingBoxes[i];
+        fb.vy -= FALLING_BOX_GRAVITY * dt;
+        fb.y += fb.vy * dt;
+        fb.rot += fb.vRot * dt;
+
+        const fbScreenY = height * VIEW_ANCHOR_Y - (fb.y - cameraY);
+        if (fb.y <= monster.y + 42) {
+          // 괴물 입 명중! 괴물 경직 & 후퇴 + 보너스 점수
+          monster.y -= 95;
+          monster.stunTimer = 1.6;
+          score += 50;
+          if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem('tower_bounce_best_v1', String(bestScore));
+          }
+          shakeTime = 0.22;
+          shakeIntensity = 8;
+          SoundFX.playHitMonster();
+          spawnParticles(fb.x, fbScreenY, '#fb923c', 18, 240);
+          addFloatingText('🔥 괴물 타격! +50', fb.x, fbScreenY - 24, '#c2410c', 21);
+          fallingBoxes.splice(i, 1);
+          updateHud();
+          continue;
+        }
+
+        if (fb.y < cameraY - 520) {
+          fallingBoxes.splice(i, 1);
+        }
+      }
+
+      // 하단 괴물 입 추격 업데이트
+      monster.jawPhase += dt * (monster.stunTimer > 0 ? 2.5 : 8.5);
+      if (monster.stunTimer > 0) {
+        monster.stunTimer = Math.max(0, monster.stunTimer - dt);
+      } else {
+        const speedBoost = Math.min(95, score * 0.14);
+        monster.y += (monster.baseSpeed + speedBoost) * dt;
+        // 괴물 입이 화면 하단 시야 안에 들어오도록 추격 거리 유지
+        const minMonsterY = player.y - MONSTER_FOLLOW_GAP;
+        if (monster.y < minMonsterY) {
+          monster.y += (minMonsterY - monster.y) * Math.min(1, dt * 3.5);
+        }
+      }
+
+      // 가끔 상단에서 나타나는 상층 괴물 패턴 업데이트 (타워 라인 연동 + 스폰 주기 완화)
+      if (!skyMonster.active && score >= skyMonster.nextSpawnFloor) {
+        skyMonster.active = true;
+        skyMonster.y = cameraY + 340;
+        // 현재 타워 회전 기준 앞쪽 박스 라인 근처에서 등장해 스와이프 회피 또는 정면 정렬 격파 유도
+        skyMonster.laneAngle = -towerAngle + (Math.random() - 0.5) * 0.45;
+        skyMonster.descendSpeed = 52 + Math.min(36, score * 0.35);
+        SoundFX.playSkyMonsterSpawn();
+        addFloatingText('👾 상층 괴물 출현! 회전 회피 또는 ⚡격파', width * 0.5, 118, '#7c3aed', 18);
+      }
+
+      if (skyMonster.active) {
+        skyMonster.y -= skyMonster.descendSpeed * dt;
+        const smWorldAng = skyMonster.laneAngle + towerAngle;
+        const smProj = projectTowerPoint(smWorldAng, skyMonster.y);
+        const smLateralOffset = Math.sin(smWorldAng) * TOWER_RADIUS_X;
+
+        // 화면 아래로 멀어지면 자동 퇴장 및 넉넉한 다음 스폰 층 예약
+        if (skyMonster.y < monster.y + 70 || skyMonster.y < cameraY - 380) {
+          skyMonster.active = false;
+          skyMonster.nextSpawnFloor = score + 12 + Math.floor(Math.random() * 5);
+        } else if (smProj.depth > 0.15) {
+          const dy = Math.abs(player.y - skyMonster.y);
+          const dx = Math.abs(smLateralOffset);
+          if (dy <= skyMonster.radius + player.radius + 6 && dx <= 44) {
+            if (player.isSuperJumping) {
+              // 슈퍼차저 상태로 같은 라인의 상층 괴물 처치!
+              skyMonster.active = false;
+              skyMonster.nextSpawnFloor = score + 13 + Math.floor(Math.random() * 5);
+              score += 80;
+              if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('tower_bounce_best_v1', String(bestScore));
+              }
+              player.vy = Math.max(player.vy, BASE_JUMP_VELOCITY * 1.15);
+              shakeTime = 0.24;
+              shakeIntensity = 9;
+              SoundFX.playSkyMonsterDefeat();
+              spawnParticles(smProj.x, smProj.y, '#a855f7', 22, 260);
+              addFloatingText('💥 상층 괴물 격파! +80', smProj.x, smProj.y - 24, '#6d28d9', 22);
+              updateHud();
+            } else {
+              // 슈퍼차저가 아니면 즉사 대신 아래로 튕겨 낙하 후 재도전 기회를 줌
+              player.isSuperJumping = false;
+              player.vy = -380;
+              player.scaleX = 1.28;
+              player.scaleY = 0.75;
+              shakeTime = 0.16;
+              shakeIntensity = 6;
+              SoundFX.playKnockback();
+              spawnParticles(smProj.x, smProj.y, '#f43f5e', 12, 170);
+              addFloatingText('⬇️ 라인 충돌! 아래서 재도전!', smProj.x, smProj.y - 18, '#be123c', 18);
+            }
+          }
+        }
+      }
+
+      // 카메라 상향 추적 (플레이어를 화면 상단 쪽에 배치해 아래 괴물 입 시야 확보)
+      const desiredCamY = Math.max(cameraY, player.y + 35);
+      cameraY += (desiredCamY - cameraY) * Math.min(1, dt * 7.5);
+
+      // 오래된 박스 정리
+      boxes = boxes.filter((b) => b.y > cameraY - 480);
+
+      // 게임오버 판정 (괴물 입에 닿거나 낙하 시)
+      if (player.y <= monster.y + 26) {
+        endGame('괴물 입에 삼켜졌어요!');
+      } else if (player.y < cameraY - 460) {
+        endGame('타워 아래로 떨어졌어요!');
+      }
+    }
+
+    /**
+     * 아이소메트릭 박스 그리기 (기둥 뒤/앞 시인성 구분 + 중앙 에너지 크리스탈 & 내구도 표시 포함)
+     */
+    function drawIsoBox(screenX, screenY, box, scale = 1, rotation = 0, isBack = false, isAligned = false) {
+      const r = box.radius * scale;
+      const ry = r * 0.48;
+      const h = 24 * scale;
+      const squashOffset = (box.squash || 0) * 6;
+
+      const topColor = isBack ? 'rgba(255, 202, 122, 0.55)' : (isAligned ? '#ffe0a3' : box.theme.top);
+      const leftColor = isBack ? 'rgba(230, 145, 56, 0.45)' : box.theme.left;
+      const rightColor = isBack ? 'rgba(201, 114, 30, 0.45)' : box.theme.right;
+      const strokeColor = isBack ? 'rgba(156, 78, 8, 0.35)' : box.theme.stroke;
+
+      ctx.save();
+      ctx.translate(screenX, screenY + squashOffset);
+      if (rotation !== 0) {
+        ctx.rotate(rotation);
+      }
+
+      if (isBack) {
+        ctx.globalAlpha = 0.55;
+      }
+
+      // 좌측 측면
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(0, ry);
+      ctx.lineTo(0, ry + h);
+      ctx.lineTo(-r, h);
+      ctx.closePath();
+      ctx.fillStyle = leftColor;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = strokeColor;
+      ctx.stroke();
+
+      // 우측 측면
+      ctx.beginPath();
+      ctx.moveTo(0, ry);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(r, h);
+      ctx.lineTo(0, ry + h);
+      ctx.closePath();
+      ctx.fillStyle = rightColor;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = strokeColor;
+      ctx.stroke();
+
+      // 윗면
+      ctx.beginPath();
+      ctx.moveTo(0, -ry);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(0, ry);
+      ctx.lineTo(-r, 0);
+      ctx.closePath();
+      ctx.fillStyle = topColor;
+      ctx.fill();
+      ctx.lineWidth = isAligned && !isBack ? 2.8 : 1.8;
+      ctx.strokeStyle = isAligned && !isBack ? '#b45309' : strokeColor;
+      ctx.stroke();
+
+      // 앞쪽 박스에만 중앙 에너지 크리스탈 & 내구도 표시 (시인성 강화)
+      if (!isBack) {
+        ctx.save();
+        ctx.scale(1, 0.48);
+
+        // STEADY 외곽 점선 링
+        ctx.beginPath();
+        ctx.setLineDash([4, 4]);
+        ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 중앙 에너지 크리스탈 영역
+        const crystalRadius = r * 0.34;
+        ctx.beginPath();
+        ctx.arc(0, 0, crystalRadius, 0, Math.PI * 2);
+        if (box.crystalCharged) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = 'rgba(100, 116, 139, 0.65)';
+        } else {
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.32)';
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = '#047857';
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        // 크리스탈 다이아몬드 코어 그래픽 (아직 충전되지 않은 박스만 빛남)
+        if (!box.crystalCharged) {
+          const dSize = crystalRadius * 0.68;
+          ctx.beginPath();
+          ctx.moveTo(0, -dSize);
+          ctx.lineTo(dSize * 0.85, 0);
+          ctx.lineTo(0, dSize);
+          ctx.lineTo(-dSize * 0.85, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#34d399';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = '#ecfdf5';
+          ctx.stroke();
+        }
+
+        ctx.restore();
+
+        // 내구도 금(균열) 표시
+        if (box.durability < box.maxDurability) {
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.35, -ry * 0.2);
+          ctx.lineTo(-r * 0.05, ry * 0.15);
+          ctx.lineTo(r * 0.25, -ry * 0.1);
+          if (box.durability === 1) {
+            ctx.moveTo(0, ry * 0.2);
+            ctx.lineTo(0, ry + h * 0.8);
+          }
+          ctx.stroke();
+        }
+
+        // 앞면 내구도 도트 인디케이터
+        for (let d = 0; d < box.maxDurability; d++) {
+          const dotX = (d - 1) * 11 * scale;
+          const dotY = ry * 0.55 + h * 0.52;
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, 3 * scale, 0, Math.PI * 2);
+          ctx.fillStyle = d < box.durability ? '#fffbeb' : 'rgba(120, 53, 15, 0.4)';
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * 중앙 타워 기둥 그리기 (기둥 뒤 박스를 확실히 가려주는 불투명/입체 기둥)
+     */
+    function drawTowerPillar() {
+      const centerX = width * 0.5;
+      const pillarW = PILLAR_RADIUS;
+
+      const grad = ctx.createLinearGradient(centerX - pillarW, 0, centerX + pillarW, 0);
+      grad.addColorStop(0, '#e8dccb');
+      grad.addColorStop(0.55, '#d5c4ae');
+      grad.addColorStop(1, '#bfa98e');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(centerX - pillarW, 0, pillarW * 2, height);
+
+      // 기둥 좌우 외곽선
+      ctx.strokeStyle = 'rgba(130, 102, 72, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(centerX - pillarW, 0);
+      ctx.lineTo(centerX - pillarW, height);
+      ctx.moveTo(centerX + pillarW, 0);
+      ctx.lineTo(centerX + pillarW, height);
+      ctx.stroke();
+
+      // 회전을 시각적으로 체감할 수 있는 줄무늬 패턴
+      ctx.strokeStyle = 'rgba(140, 106, 70, 0.24)';
+      ctx.lineWidth = 2;
+      const stripeCount = 8;
+      for (let i = 0; i < stripeCount; i++) {
+        const ang = towerAngle + (Math.PI * 2 * i) / stripeCount;
+        if (Math.cos(ang) > 0) {
+          const sx = centerX + Math.sin(ang) * pillarW;
+          ctx.beginPath();
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx, height);
+          ctx.stroke();
+        }
+      }
+    }
+
+    /**
+     * 하단 추격 괴물 입 그리기
+     */
+    function drawMonsterMouth() {
+      const mScreenY = height * VIEW_ANCHOR_Y - (monster.y - cameraY);
+      if (mScreenY > height + 160) return;
+
+      const centerX = width * 0.5;
+      const mouthW = Math.min(width * 0.92, 420);
+      const jawOpen = monster.stunTimer > 0 ? 4 : Math.sin(monster.jawPhase) * 10;
+
+      ctx.save();
+
+      // 심연 그림자 배경 (괴물 입 아래 영역 전체)
+      const abyssGrad = ctx.createLinearGradient(0, mScreenY - 10, 0, height + 120);
+      abyssGrad.addColorStop(0, monster.stunTimer > 0 ? '#7c2d12' : '#3b0764');
+      abyssGrad.addColorStop(0.35, '#1e052b');
+      abyssGrad.addColorStop(1, '#09010d');
+
+      ctx.fillStyle = abyssGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, mScreenY + 28);
+      ctx.quadraticCurveTo(centerX, mScreenY - 26 + jawOpen, width, mScreenY + 28);
+      ctx.lineTo(width, height + 200);
+      ctx.lineTo(0, height + 200);
+      ctx.closePath();
+      ctx.fill();
+
+      // 입술 테두리
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = monster.stunTimer > 0 ? '#fb923c' : '#9333ea';
+      ctx.beginPath();
+      ctx.moveTo(centerX - mouthW * 0.5, mScreenY + 24);
+      ctx.quadraticCurveTo(centerX, mScreenY - 32 + jawOpen, centerX + mouthW * 0.5, mScreenY + 24);
+      ctx.stroke();
+
+      // 날카로운 이빨들
+      const teethCount = 9;
+      for (let i = 0; i < teethCount; i++) {
+        const t = (i + 0.5) / teethCount;
+        const tx = centerX - mouthW * 0.44 + mouthW * 0.88 * t;
+        const archOffset = Math.sin(t * Math.PI) * 28;
+        const ty = mScreenY + 18 - archOffset + jawOpen * 0.8;
+
+        ctx.fillStyle = monster.stunTimer > 0 ? '#fed7aa' : '#fef3c7';
+        ctx.beginPath();
+        ctx.moveTo(tx - 11, ty + 8);
+        ctx.lineTo(tx, ty - 16);
+        ctx.lineTo(tx + 11, ty + 8);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 괴물 눈 & 상태 표시
+      const eyeOffsetX = 68;
+      const eyeY = mScreenY + 46;
+      [-1, 1].forEach((dir) => {
+        ctx.fillStyle = monster.stunTimer > 0 ? '#fdba74' : '#facc15';
+        ctx.beginPath();
+        ctx.arc(centerX + dir * eyeOffsetX, eyeY, 13, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (monster.stunTimer > 0) {
+          // 스턴 상태 X 눈
+          ctx.strokeStyle = '#7c2d12';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(centerX + dir * eyeOffsetX - 5, eyeY - 5);
+          ctx.lineTo(centerX + dir * eyeOffsetX + 5, eyeY + 5);
+          ctx.moveTo(centerX + dir * eyeOffsetX + 5, eyeY - 5);
+          ctx.lineTo(centerX + dir * eyeOffsetX - 5, eyeY + 5);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#1e052b';
+          ctx.beginPath();
+          ctx.arc(centerX + dir * eyeOffsetX, eyeY - 2, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      if (monster.stunTimer > 0) {
+        ctx.fillStyle = '#ffedd5';
+        ctx.font = 'bold 14px "Jua", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`💫 기절 중 (${monster.stunTimer.toFixed(1)}s)`, centerX, eyeY + 32);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * 플레이어 캐릭터 그리기
+     */
+    function drawPlayer() {
+      const centerX = width * 0.5;
+      const screenY = height * VIEW_ANCHOR_Y - (player.y - cameraY);
+
+      ctx.save();
+      ctx.translate(centerX, screenY);
+      ctx.scale(player.scaleX, player.scaleY);
+
+      // 슈퍼점프 오라
+      if (player.isSuperJumping) {
+        ctx.beginPath();
+        ctx.arc(0, 0, player.radius + 9, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
+        ctx.fill();
+      }
+
+      // 몸체
+      const bodyGrad = ctx.createRadialGradient(-5, -6, 3, 0, 0, player.radius);
+      bodyGrad.addColorStop(0, '#ffffff');
+      bodyGrad.addColorStop(0.65, player.isSuperJumping ? '#fb923c' : '#38bdf8');
+      bodyGrad.addColorStop(1, player.isSuperJumping ? '#c2410c' : '#0284c7');
+
+      ctx.beginPath();
+      ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      // 눈
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(-5.5, -2, 2.6, 0, Math.PI * 2);
+      ctx.arc(5.5, -2, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 미소
+      ctx.beginPath();
+      ctx.arc(0, 2, 4.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    /**
+     * 전체 화면 렌더링
+     */
+    function render() {
+      ctx.save();
+
+      if (shakeTime > 0) {
+        const dx = (Math.random() - 0.5) * shakeIntensity * 2;
+        const dy = (Math.random() - 0.5) * shakeIntensity * 2;
+        ctx.translate(dx, dy);
+      }
+
+      // 배경 그라데이션
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+      bgGrad.addColorStop(0, '#fdf8f0');
+      bgGrad.addColorStop(1, '#efe2d0');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // 중앙 타워 기둥
+      drawTowerPillar();
+
+      // 박스 깊이 정렬 (기둥 뒤쪽 박스 먼저 그린 뒤 기둥으로 가리고, 앞쪽 박스 선명하게 표시)
+      const renderList = boxes
+        .map((box) => {
+          const worldAng = box.angle + towerAngle;
+          const proj = projectTowerPoint(worldAng, box.y);
+          const lateralDist = Math.abs(Math.sin(worldAng) * TOWER_RADIUS_X);
+          const isAligned = proj.depth > 0.15 && lateralDist <= box.radius * 0.65;
+          return { box, proj, isAligned };
+        })
+        .filter((item) => item.proj.y > -120 && item.proj.y < height + 140)
+        .sort((a, b) => a.proj.depth - b.proj.depth);
+
+      // 뒤쪽 박스 렌더링 (기둥 뒤로 들어갈 때 희미하게 처리)
+      for (const item of renderList) {
+        if (item.proj.depth <= 0) {
+          drawIsoBox(item.proj.x, item.proj.y, item.box, 0.9, 0, true, false);
+        }
+      }
+
+      // 중앙 기둥으로 뒤쪽 박스를 가림 처리
+      drawTowerPillar();
+
+      // 앞쪽 박스 렌더링 (선명한 외곽선, 타겟 링, 내구도 표시)
+      for (const item of renderList) {
+        if (item.proj.depth > 0) {
+          const scale = 0.94 + item.proj.depth * 0.08;
+          drawIsoBox(item.proj.x, item.proj.y, item.box, scale, 0, false, item.isAligned);
+        }
+      }
+
+      // 플레이어 캐릭터 렌더링
+      drawPlayer();
+
+      // 추락 중인 박스 렌더링
+      for (const fb of fallingBoxes) {
+        const sy = height * VIEW_ANCHOR_Y - (fb.y - cameraY);
+        drawIsoBox(fb.x, sy, {
+          radius: fb.radius,
+          theme: fb.theme,
+          durability: 0,
+          maxDurability: MAX_DURABILITY,
+          squash: 0
+        }, 0.92, fb.rot, false, false);
+      }
+
+      // 상층 괴물 렌더링 (타워 궤도 라인에 맞춰 이동하며 기둥 뒤/앞 깊이 표현)
+      if (skyMonster.active) {
+        const smWorldAng = skyMonster.laneAngle + towerAngle;
+        const smProj = projectTowerPoint(smWorldAng, skyMonster.y);
+        const isSmBack = smProj.depth <= 0;
+
+        ctx.save();
+        ctx.translate(smProj.x, smProj.y);
+        if (isSmBack) {
+          ctx.globalAlpha = 0.45;
+          ctx.scale(0.88, 0.88);
+        }
+
+        // 슈퍼점프 격파 가능 힌트 오라
+        ctx.beginPath();
+        ctx.arc(0, 0, skyMonster.radius + 8, 0, Math.PI * 2);
+        ctx.fillStyle = player.isSuperJumping ? 'rgba(168, 85, 247, 0.28)' : 'rgba(244, 63, 94, 0.14)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = player.isSuperJumping ? '#7e22ce' : '#e11d48';
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 상층 괴물 몸체
+        const smGrad = ctx.createRadialGradient(-6, -8, 4, 0, 0, skyMonster.radius);
+        smGrad.addColorStop(0, '#f3e8ff');
+        smGrad.addColorStop(0.55, '#a855f7');
+        smGrad.addColorStop(1, '#581c87');
+
+        ctx.beginPath();
+        ctx.arc(0, 0, skyMonster.radius, 0, Math.PI * 2);
+        ctx.fillStyle = smGrad;
+        ctx.fill();
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = '#3b0764';
+        ctx.stroke();
+
+        // 뿔/촉수 디테일
+        [-1, 1].forEach((dir) => {
+          ctx.beginPath();
+          ctx.moveTo(dir * 16, -22);
+          ctx.lineTo(dir * 26, -38);
+          ctx.lineTo(dir * 5, -28);
+          ctx.closePath();
+          ctx.fillStyle = '#c084fc';
+          ctx.fill();
+          ctx.strokeStyle = '#3b0764';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+
+        // 분노 눈 & 이빨
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(-10, -3, 6, 0, Math.PI * 2);
+        ctx.arc(10, -3, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#3b0764';
+        ctx.beginPath();
+        ctx.arc(-10, -2, 2.5, 0, Math.PI * 2);
+        ctx.arc(10, -2, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-12, 11);
+        ctx.lineTo(-6, 17);
+        ctx.lineTo(0, 11);
+        ctx.lineTo(6, 17);
+        ctx.lineTo(12, 11);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // 하단 괴물 입
+      drawMonsterMouth();
+
+      // 파티클 렌더링
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // 플로팅 텍스트 렌더링
+      for (const ft of floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.font = `bold ${ft.size}px "Jua", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * 메인 애니메이션 루프
+     */
+    let lastTimestamp = 0;
+    function gameLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
+      lastTimestamp = timestamp;
+
+      update(dt);
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // 포인터(마우스/터치) 슬라이드 회전 이벤트
+    function onPointerDown(e) {
+      if (gameState !== 'PLAYING') return;
+      isDragging = true;
+      lastPointerX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0].clientX) || 0;
+      towerAngularVel = 0;
+      guideHint.classList.add('opacity-0');
+    }
+
+    function onPointerMove(e) {
+      if (!isDragging || gameState !== 'PLAYING') return;
+      const clientX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0].clientX) || 0;
+      const deltaX = clientX - lastPointerX;
+      lastPointerX = clientX;
+
+      const sensitivity = 0.0115;
+      towerAngle += deltaX * sensitivity;
+      towerAngularVel = (deltaX * sensitivity) * 52;
+    }
+
+    function onPointerUp() {
+      isDragging = false;
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+
+    // 키보드 좌우 화살표 지원
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+      if ((e.key === ' ' || e.key === 'Enter') && gameState !== 'PLAYING') {
+        startGame();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    });
+
+    // 시작 버튼 클릭/터치 연결
+    startBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startGame();
+    });
+
+    window.onload = function () {
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
